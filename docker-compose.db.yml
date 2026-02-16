@@ -1,0 +1,25 @@
+# Local PostgreSQL for development (no sudo needed)
+# Usage: docker compose -f docker-compose.db.yml up -d
+# Then: psql "postgresql://postgres:Mpj2025xK9z@localhost:5433/mojito_people" -f backend/sql/phase2-schema-additions.sql
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: mojito-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: Mpj2025xK9z
+      POSTGRES_DB: mojito_people
+    ports:
+      - "5433:5432"
+    volumes:
+      - mojito_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mojito_pgdata:

@@ -1,0 +1,19 @@
+{
+  "watch": ["src", "server.js"],
+  "ext": "js,json",
+  "ignore": [
+    "node_modules",
+    ".git",
+    "*.test.js",
+    "*.spec.js",
+    "coverage",
+    ".env",
+    "*.log"
+  ],
+  "exec": "node server.js",
+  "env": {
+    "NODE_ENV": "development"
+  },
+  "delay": "1000"
+}
+

@@ -1,0 +1,95 @@
+name: Supabase Database Backup
+
+on:
+  # Run daily at 2 AM UTC
+  schedule:
+    - cron: "0 2 * * *"
+
+  # Allow manual trigger
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up PostgreSQL 17 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates gnupg lsb-release
+
+          # Add PostgreSQL APT repo (PGDG) so we can install pg_dump 17
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] \
+          http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | \
+            sudo tee /etc/apt/sources.list.d/pgdg.list
+
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+
+          pg_dump --version
+
+      - name: Create backup directory
+        run: mkdir -p backups
+
+      - name: Create database backup
+        env:
+          PGHOST: ${{ secrets.SUPABASE_DB_HOST }}
+          PGPORT: ${{ secrets.SUPABASE_DB_PORT || '5432' }}
+          PGDATABASE: ${{ secrets.SUPABASE_DB_NAME }}
+          PGUSER: ${{ secrets.SUPABASE_DB_USER }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGSSLMODE: require
+          PGCONNECT_TIMEOUT: "15"
+        run: |
+          set -euo pipefail
+
+          TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+          BACKUP_FILE="backups/supabase_backup_${TIMESTAMP}.dump"
+
+          echo "Creating backup: $BACKUP_FILE"
+
+          # Custom format is better for restores (pg_restore) than plain SQL
+          pg_dump \
+            --host="$PGHOST" \
+            --port="$PGPORT" \
+            --username="$PGUSER" \
+            --dbname="$PGDATABASE" \
+            --no-owner \
+            --no-acl \
+            --format=custom \
+            --file="$BACKUP_FILE"
+
+          gzip "$BACKUP_FILE"
+
+          echo "Backup created: ${BACKUP_FILE}.gz"
+          ls -lh backups/
+
+      - name: Upload backup as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-backup-${{ github.run_number }}-${{ github.run_id }}
+          path: backups/*.gz
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Create backup summary
+        run: |
+          set -euo pipefail
+
+          BACKUP_FILE=$(ls -t backups/*.gz | head -n1)
+          BACKUP_SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
+          BACKUP_DATE=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+
+          echo "## Backup Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Date**: $BACKUP_DATE" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **File**: $(basename "$BACKUP_FILE")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Size**: $BACKUP_SIZE" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Status**: ✅ Success" >> "$GITHUB_STEP_SUMMARY"
